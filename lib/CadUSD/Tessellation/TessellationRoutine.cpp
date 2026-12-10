@@ -1,5 +1,7 @@
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <string>
 
@@ -8,11 +10,13 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepExtrema_MapOfIntegerPackedMapOfInteger.hxx>
 #include <BRepExtrema_SelfIntersection.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_ReShape.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -81,6 +85,48 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace CadUSD {
 
+// Removes faces that have an edge tolerance larger than the face itself
+// In some cases, an edge's 3D curve and its curve on the face differ beyond
+// what shape heals can accomplish in a reasonable amount of time (or at all).
+static int removeBrokenFaces(TopoDS_Shape& shape, const std::string& protoName) {
+    occt::handle<BRepTools_ReShape> reshape = new BRepTools_ReShape();
+    int removed = 0;
+    for (TopExp_Explorer fx(shape, TopAbs_FACE); fx.More(); fx.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(fx.Current());
+
+        // Find the max tolerance as a comparison point  
+        double maxTol = 0.0;
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next())
+            maxTol = std::max(maxTol, BRep_Tool::Tolerance(TopoDS::Edge(ex.Current())));
+
+        // Compute the bounding box of the part 
+        Bnd_Box box;
+        BRepBndLib::Add(face, box, Standard_False);
+        const double size = box.IsVoid() ? 0.0 : std::sqrt(box.SquareExtent());
+
+        // Skip the common case which is when 
+        // the tolarance is larger than the face
+        if (maxTol <= size) 
+            continue; 
+        
+        // This factor is a reasonable based on testing 
+        constexpr double growthFactor = 1000.0; 
+        bool broken = maxTol > growthFactor * size;
+        if (!broken) { 
+            broken = !BRepCheck_Analyzer(face, Standard_False).IsValid();
+            continue;
+        }
+        reshape->Remove(face);
+        ++removed;
+        LOG_WARN("Part " + protoName + ": leaving out a broken face (size " + std::to_string(size) +
+                 ", edge tolerance " + std::to_string(maxTol) + ") - its boundary cannot be meshed");
+    }
+    if (removed) 
+        shape = reshape->Apply(shape);
+
+    return removed;
+}
+
 void GenericParams::populateParams(const AutolibCadTessellationAPI &api) {
     updateIfAuthored(api.GetCadRenderPurposeThresholdAttr(), &renderPurposeThreshold);
 }
@@ -111,6 +157,8 @@ bool TessellationRoutine::tessellate(const TopoDS_Shape& defShape,
 
         fixedShape = fixer.Shape();
     }
+
+    removeBrokenFaces(fixedShape, protoName);
 
     LOG_DEBUG("  -> tessellatePart: BRepTools::Clean");
     BRepTools::Clean(fixedShape); // remove previously created tessellations for this part
@@ -234,6 +282,7 @@ bool TessellationRoutine::definePrim(UsdStageRefPtr stage,
 
 bool TessellationRoutine::writePrim(UsdStageRefPtr stage,
                                     const SdfPath& protoPath,
+                                    const SdfPath& partPath,
                                     const TessParams& params) const {
     UsdPrim protoPrim = stage->GetPrimAtPath(protoPath);
     if (renderOnly)
@@ -244,8 +293,8 @@ bool TessellationRoutine::writePrim(UsdStageRefPtr stage,
 #else
     bool instWritten = true;
 #endif
-    bool meshWritten = meshRoutine.writePrim(stage, protoPath, params);
-    bool sketchWritten = sketchRoutine.writePrim(stage, protoPath, params);
+    bool meshWritten = meshRoutine.writePrim(stage, protoPath, partPath, params);
+    bool sketchWritten = sketchRoutine.writePrim(stage, protoPath, partPath, params);
     return instWritten && meshWritten && sketchWritten;
 }
 
