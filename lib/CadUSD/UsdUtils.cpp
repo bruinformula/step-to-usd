@@ -130,8 +130,7 @@ reparentPaths(const SdfPath& newRoot,
 template <typename T>
 void updateIfAuthored(const UsdAttribute& attr,
                       T* value) {
-    bool hasValue = attr.HasValue();
-    if (hasValue) {
+   if (attr && attr.HasAuthoredValue()) {
         attr.Get(value);
     }
 }

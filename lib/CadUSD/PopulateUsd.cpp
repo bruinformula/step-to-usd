@@ -21,6 +21,7 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primFlags.h>
 #include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usd/modelAPI.h>
 #include <pxr/usd/usd/stage.h>
 
 #include <pxr/base/tf/error.h>
@@ -540,6 +541,8 @@ bool CadUsdPipeline::populatePrototypeContainers(const std::unordered_set<SdfPat
 
         const double sourceToOutputScale = modelPtr->metersPerUnit / outputMetersPerUnit;
 
+        UsdModelAPI(containerPrim).SetKind(TfToken("assembly"));
+
         prototypesStage->Save();
         prototypes.push_back({modelPtr, variantSetName, variantName, makeFreshStage, prototypesStage, containerStage,
                               sourceToOutputScale});
@@ -913,6 +916,7 @@ void CadUsdPipeline::populateUsd(const SdfPath& containerPrimPath,
         if (!writePrototypeGeometries(proto.stage, geomJobs, selectedPaths, proto.variantSetName, proto.variantName)) {
             LOG_ERR("Geometry was lost while writing " + stagePath);
         }
+        writeAssemblyExtentsHints(proto, proto.model->getNodePaths(pathConfig.assemblyPath));
         LOG_DEBUG("Saving prototype stage.");
         proto.stage->Save();
     }

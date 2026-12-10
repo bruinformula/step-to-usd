@@ -143,16 +143,15 @@ struct CadUsdPipeline {
                                 const TessParams& params,
                                 int defIdx);
 
-    void writeGeometry(const std::vector<std::pair<TDF_Label,
-                                                   TopoDS_Shape>>& defs,
-                       const LabelMap<SdfPath>& protoPaths,
-                       UsdStageRefPtr targetStage,
-                       const std::string& logLabel,
-                       const TessParams& containerParams,
-                       const std::map<SdfPath,
-                                      TessParams>& paramsBank,
-                       const std::unordered_set<SdfPath,
-                                                SdfPath::Hash>& prototypeFilter = {});
+    void writeGeometry(
+        const std::vector<std::pair<TDF_Label, TopoDS_Shape>> &defs,
+        const LabelMap<SdfPath> &protoPaths, UsdStageRefPtr targetStage,
+        const std::string &logLabel, const TessParams &containerParams,
+        const std::map<SdfPath, TessParams> &paramsBank,
+        const std::unordered_set<SdfPath, SdfPath::Hash> &prototypeFilter = {});
+
+    bool writeAssemblyExtentsHints(const PrototypeContainer& proto,
+                                   const std::vector<SdfPath>& nodePaths);
 
     static std::optional<SdfReference> getPrototypesDefaultParams(const UsdPrim& containerPrim);
 
