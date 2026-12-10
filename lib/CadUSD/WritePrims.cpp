@@ -22,6 +22,7 @@
 #include <pxr/usd/usd/common.h>
 #include <pxr/usd/usd/editContext.h>
 #include <pxr/usd/usd/inherits.h>
+#include <pxr/usd/usd/specializes.h>
 #include <pxr/usd/usd/modelAPI.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/references.h>
@@ -109,6 +110,17 @@ void CadUsdPipeline::writePrototypeXforms(PrototypeContainer& proto,
     std::optional<SdfReference> defaultParamsRef;
     fs::path relativePath;
 
+    // TODO: Clean this up
+    {
+	    const UsdPrim& prototypesPrimOnContainerStage = containerStage->GetPrimAtPath(pathConfig.prototypesPath);
+	    defaultParamsRef = CadUsdPipeline::getPrototypesDefaultParams(prototypesPrimOnContainerStage);
+
+	    fs::path containerStagePath = fs::canonical(containerStage->GetRootLayer()->GetResolvedPath().GetPathString());
+	    fs::path prototypesStagePath = fs::canonical(proto.stage->GetRootLayer()->GetResolvedPath().GetPathString());
+
+	    relativePath = fs::relative(containerStagePath, prototypesStagePath.parent_path());
+    }
+
     UsdGeomXform::Define(proto.stage, pathConfig.containerPrimPath);
 
     const LabelMap<std::string>& definitionNames = proto.model->definitionNames;
@@ -117,7 +129,7 @@ void CadUsdPipeline::writePrototypeXforms(PrototypeContainer& proto,
     for (int defIdx = 0; defIdx < total; defIdx++) {
         const TDF_Label& defLabel = defs[defIdx].first;
 
-        // Guard against already-processed label — use defLabel, not iterator
+        // Skip against already-processed label
         if (protoPaths.count(defLabel)) {
             completed++;
             continue;
@@ -166,8 +178,14 @@ void CadUsdPipeline::writePrototypeXforms(PrototypeContainer& proto,
 
             std::string displayName = hasRealName ? it->second : ("Part_" + suffix);
             protoPrim.SetDisplayName(displayName);
-            protoPrim.GetInherits().AddInherit(pathConfig.partPath);
-
+	    
+	    // TODO: There is a difference between usd 25.05 and more modern versionw 
+	    // with how hydra filters class prims. Change back eventually
+	    // protoPrim.GetSpecializes().AddSpecialize(pathConfig.partPath);
+	    if (defaultParamsRef.has_value()) {
+		protoPrim.GetReferences().AddReference(relativePath.string(), defaultParamsRef->GetPrimPath(),
+                                                       defaultParamsRef->GetLayerOffset());
+	    }
             labelPrimvar.SetInterpolation(UsdGeomTokens->constant);
             labelPrimvar.Set(TfToken(entry.ToCString()));
         }
@@ -434,7 +452,7 @@ bool CadUsdPipeline::writePrototypeGeometries(UsdStageRefPtr stage,
                             ctx.emplace(vset.GetVariantEditContext());
                         }
 
-                        routine.writePrim(threadStage, writeProtoPath, params);
+                        routine.writePrim(threadStage, writeProtoPath, pathConfig.partPath, params);
                         tick(protoPath, true);
                     }
                 } // SdfChangeBlock
@@ -547,7 +565,7 @@ bool CadUsdPipeline::writePrototypeGeometries(UsdStageRefPtr stage,
                 UsdEditContext ctx(vset.GetVariantEditContext());
                 routine.clearPrim(stage, baseProtoPath);
                 routine.definePrim(stage, baseProtoPath, params);
-                routine.writePrim(stage, baseProtoPath, params);
+                routine.writePrim(stage, baseProtoPath, pathConfig.partPath, params);
             }
 
             if (hasAuthoredActive) {
